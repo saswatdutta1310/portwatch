@@ -177,4 +177,21 @@ mod tests {
         assert_eq!(entries[2].port, 8080);
         assert_eq!(entries[2].proto, Proto::Tcp);
     }
+
+    #[test]
+    fn scan_finds_bound_tcp_listener() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let pid = std::process::id();
+
+        let entries = scan().unwrap();
+        drop(listener);
+
+        assert!(
+            entries.iter().any(|e| {
+                e.port == port && e.pid == pid && e.proto == Proto::Tcp && e.scope == Scope::Local
+            }),
+            "expected entry for bound port {port} and pid {pid}"
+        );
+    }
 }
