@@ -8,3 +8,6 @@ keywords = ["ports", "networking", "tui", "cli", "process"]
 categories = ["command-line-utilities", "network-programming"]
 
 [dependencies]
+anyhow = "1.0.105"
+listeners = "0.6.1"
+serde = { version = "1.0.230", features = ["derive"] }
