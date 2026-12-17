@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::net::IpAddr;
 
 use anyhow::{Result, anyhow};
@@ -35,6 +36,25 @@ pub fn scope_of(ip: IpAddr) -> Scope {
     }
 }
 
+pub fn merge_duplicates(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut by_key: HashMap<(Proto, u16, u32), Entry> = HashMap::new();
+    for entry in entries {
+        let key = (entry.proto, entry.port, entry.pid);
+        match by_key.get_mut(&key) {
+            Some(existing) => {
+                if entry.scope == Scope::Exposed && existing.scope != Scope::Exposed {
+                    existing.scope = Scope::Exposed;
+                    existing.addr = entry.addr;
+                }
+            }
+            None => {
+                by_key.insert(key, entry);
+            }
+        }
+    }
+    by_key.into_values().collect()
+}
+
 pub fn scan() -> Result<Vec<Entry>> {
     let raw = listeners::get_all().map_err(|e| anyhow!("failed to list sockets: {e}"))?;
     let entries = raw
@@ -58,5 +78,5 @@ pub fn scan() -> Result<Vec<Entry>> {
             name: l.process.name,
         })
         .collect();
-    Ok(entries)
+    Ok(merge_duplicates(entries))
 }
