@@ -55,6 +55,10 @@ pub fn merge_duplicates(entries: Vec<Entry>) -> Vec<Entry> {
     by_key.into_values().collect()
 }
 
+pub fn sort_entries(entries: &mut [Entry]) {
+    entries.sort_by_key(|e| (e.port, e.proto));
+}
+
 pub fn scan() -> Result<Vec<Entry>> {
     let raw = listeners::get_all().map_err(|e| anyhow!("failed to list sockets: {e}"))?;
     let entries = raw
@@ -78,5 +82,7 @@ pub fn scan() -> Result<Vec<Entry>> {
             name: l.process.name,
         })
         .collect();
-    Ok(merge_duplicates(entries))
+    let mut merged = merge_duplicates(entries);
+    sort_entries(&mut merged);
+    Ok(merged)
 }
