@@ -39,6 +39,13 @@ pub fn scan() -> Result<Vec<Entry>> {
     let raw = listeners::get_all().map_err(|e| anyhow!("failed to list sockets: {e}"))?;
     let entries = raw
         .into_iter()
+        .filter(|l| {
+            matches!(
+                (l.protocol, l.state),
+                (listeners::Protocol::TCP, listeners::SocketState::Listen)
+                    | (listeners::Protocol::UDP, _)
+            )
+        })
         .map(|l| Entry {
             port: l.socket.port(),
             proto: match l.protocol {
