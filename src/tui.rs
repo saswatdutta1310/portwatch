@@ -36,11 +36,23 @@ impl App {
     }
 
     fn refresh(&mut self) -> Result<()> {
+        let prev_idx = self.state.selected();
+        let prev_key = prev_idx
+            .and_then(|i| self.entries.get(i))
+            .map(|e| (e.pid, e.port, e.proto));
+
         self.entries = self.scanner.scan()?;
         self.last_refresh = Instant::now();
         if self.entries.is_empty() {
             self.state.select(None);
-        } else if let Some(i) = self.state.selected() {
+        } else if let Some(key) = prev_key
+            && let Some(pos) = self
+                .entries
+                .iter()
+                .position(|e| (e.pid, e.port, e.proto) == key)
+        {
+            self.state.select(Some(pos));
+        } else if let Some(i) = prev_idx {
             self.state.select(Some(i.min(self.entries.len() - 1)));
         } else {
             self.state.select(Some(0));
