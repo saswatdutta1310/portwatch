@@ -1,10 +1,15 @@
+mod cli;
 mod ports;
 mod process;
 
-fn main() -> anyhow::Result<()> {
-    let mut scanner = process::Scanner::new()?;
-    for entry in scanner.scan()? {
-        println!("{entry:?}");
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    match cli::run() {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("portwatch: {err:#}");
+            ExitCode::from(2)
+        }
     }
-    Ok(())
 }

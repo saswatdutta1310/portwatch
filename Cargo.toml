@@ -9,6 +9,7 @@ categories = ["command-line-utilities", "network-programming"]
 
 [dependencies]
 anyhow = "1.0.105"
+clap = { version = "4.5", features = ["derive"] }
 listeners = "0.6.1"
 serde = { version = "1.0.230", features = ["derive"] }
 sysinfo = "0.40.5"
