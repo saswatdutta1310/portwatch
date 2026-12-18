@@ -3,11 +3,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::Frame;
-use ratatui::layout::Constraint;
+use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Borders, Cell, Row, Table, TableState};
+use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
 
-use crate::cli::format_size;
+use crate::cli::{format_size, format_uptime};
 use crate::ports::{Entry, Proto, Scope};
 use crate::process::Scanner;
 
@@ -181,12 +181,42 @@ fn draw(frame: &mut Frame, app: &mut App) {
         format!(" {total} listening · {exposed} exposed · {orphaned} orphaned ")
     };
 
+    let chunks = Layout::vertical([Constraint::Min(5), Constraint::Length(6)]).split(frame.area());
+
+    let details_text = if let Some(e) = app.state.selected().and_then(|i| visible.get(i).copied()) {
+        let cmd = if e.cmd.is_empty() {
+            "hidden (permission)"
+        } else {
+            &e.cmd
+        };
+        let cwd = e.cwd.as_deref().unwrap_or("hidden (permission)");
+        let ppid = e
+            .ppid
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| "hidden (permission)".to_string());
+        format!(
+            "Addr: {}   Uptime: {}   PPID: {}\nCWD:  {}\nCmd:  {}",
+            e.addr,
+            format_uptime(e.uptime_secs),
+            ppid,
+            cwd,
+            cmd
+        )
+    } else {
+        "No process selected".to_string()
+    };
+
     let table = Table::new(rows, widths)
         .header(header)
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
         .block(Block::default().borders(Borders::ALL).title(title));
 
-    frame.render_stateful_widget(table, frame.area(), &mut app.state);
+    frame.render_stateful_widget(table, chunks[0], &mut app.state);
+
+    let details = Paragraph::new(details_text)
+        .wrap(Wrap { trim: false })
+        .block(Block::default().borders(Borders::ALL).title(" Details "));
+    frame.render_widget(details, chunks[1]);
 }
 
 pub fn run(scanner: Scanner) -> Result<()> {
