@@ -181,7 +181,12 @@ fn draw(frame: &mut Frame, app: &mut App) {
         format!(" {total} listening · {exposed} exposed · {orphaned} orphaned ")
     };
 
-    let chunks = Layout::vertical([Constraint::Min(5), Constraint::Length(6)]).split(frame.area());
+    let chunks = Layout::vertical([
+        Constraint::Min(5),
+        Constraint::Length(6),
+        Constraint::Length(1),
+    ])
+    .split(frame.area());
 
     let details_text = if let Some(e) = app.state.selected().and_then(|i| visible.get(i).copied()) {
         let cmd = if e.cmd.is_empty() {
@@ -217,6 +222,12 @@ fn draw(frame: &mut Frame, app: &mut App) {
         .wrap(Wrap { trim: false })
         .block(Block::default().borders(Borders::ALL).title(" Details "));
     frame.render_widget(details, chunks[1]);
+
+    let footer = Paragraph::new(
+        " j/k/↑/↓: select  /: filter  r: refresh  x: terminate  X: force kill  q: quit",
+    )
+    .style(Style::default().fg(Color::DarkGray));
+    frame.render_widget(footer, chunks[2]);
 }
 
 pub fn run(scanner: Scanner) -> Result<()> {
