@@ -17,7 +17,11 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// List listening ports and their owning processes
-    List,
+    List {
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 pub fn format_size(bytes: u64) -> String {
@@ -99,10 +103,14 @@ fn print_table(entries: &[Entry]) {
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
-        Some(Command::List) => {
+        Some(Command::List { json }) => {
             let mut scanner = Scanner::new()?;
             let entries = scanner.scan_once()?;
-            print_table(&entries);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            } else {
+                print_table(&entries);
+            }
             Ok(ExitCode::SUCCESS)
         }
         None => {
