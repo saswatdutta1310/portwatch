@@ -16,6 +16,8 @@ struct App {
     entries: Vec<Entry>,
     state: TableState,
     last_refresh: Instant,
+    filter: String,
+    filtering: bool,
     should_quit: bool,
 }
 
@@ -31,6 +33,8 @@ impl App {
             entries,
             state,
             last_refresh: Instant::now(),
+            filter: String::new(),
+            filtering: false,
             should_quit: false,
         })
     }
@@ -141,7 +145,14 @@ fn draw(frame: &mut Frame, app: &mut App) {
         .filter(|e| e.scope == Scope::Exposed)
         .count();
     let orphaned = app.entries.iter().filter(|e| e.orphan).count();
-    let title = format!(" {total} listening · {exposed} exposed · {orphaned} orphaned ");
+    let title = if app.filtering || !app.filter.is_empty() {
+        format!(
+            " {total} listening · {exposed} exposed · {orphaned} orphaned · filter: {} ",
+            app.filter
+        )
+    } else {
+        format!(" {total} listening · {exposed} exposed · {orphaned} orphaned ")
+    };
 
     let table = Table::new(rows, widths)
         .header(header)
@@ -162,12 +173,28 @@ pub fn run(scanner: Scanner) -> Result<()> {
                 && let Event::Key(key) = event::read()?
                 && key.kind == KeyEventKind::Press
             {
-                match key.code {
-                    KeyCode::Char('q') => app.should_quit = true,
-                    KeyCode::Down | KeyCode::Char('j') => app.move_down(),
-                    KeyCode::Up | KeyCode::Char('k') => app.move_up(),
-                    KeyCode::Char('r') => app.refresh()?,
-                    _ => {}
+                if app.filtering {
+                    match key.code {
+                        KeyCode::Enter => app.filtering = false,
+                        KeyCode::Esc => {
+                            app.filter.clear();
+                            app.filtering = false;
+                        }
+                        KeyCode::Backspace => {
+                            app.filter.pop();
+                        }
+                        KeyCode::Char(c) => app.filter.push(c),
+                        _ => {}
+                    }
+                } else {
+                    match key.code {
+                        KeyCode::Char('q') => app.should_quit = true,
+                        KeyCode::Down | KeyCode::Char('j') => app.move_down(),
+                        KeyCode::Up | KeyCode::Char('k') => app.move_up(),
+                        KeyCode::Char('r') => app.refresh()?,
+                        KeyCode::Char('/') => app.filtering = true,
+                        _ => {}
+                    }
                 }
             }
             if app.last_refresh.elapsed() >= Duration::from_secs(1) {
