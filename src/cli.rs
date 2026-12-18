@@ -1,10 +1,12 @@
+use std::collections::HashSet;
 use std::io::IsTerminal;
+use std::net::TcpListener;
 use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::ports::{Entry, Proto, Scope};
+use crate::ports::{self, Entry, Proto, Scope};
 use crate::process::Scanner;
 
 #[derive(Parser)]
@@ -24,6 +26,12 @@ pub enum Command {
         /// Output as JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Find the next open TCP port starting from a given port
+    Free {
+        /// Starting port number
+        #[arg(default_value_t = 3000)]
+        start: u16,
     },
 }
 
@@ -159,6 +167,12 @@ fn print_details(entries: &[Entry]) {
     }
 }
 
+pub fn find_free_port(start: u16, occupied: &HashSet<u16>) -> Option<u16> {
+    (start..=u16::MAX).find(|&port| {
+        !occupied.contains(&port) && TcpListener::bind(("0.0.0.0", port)).is_ok()
+    })
+}
+
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match (cli.command, cli.port) {
@@ -171,6 +185,16 @@ pub fn run() -> Result<ExitCode> {
                 print_table(&entries);
             }
             Ok(ExitCode::SUCCESS)
+        }
+        (Some(Command::Free { start }), _) => {
+            let occupied: HashSet<u16> = ports::scan()?.into_iter().map(|e| e.port).collect();
+            match find_free_port(start, &occupied) {
+                Some(port) => {
+                    println!("{port}");
+                    Ok(ExitCode::SUCCESS)
+                }
+                None => Ok(ExitCode::from(1)),
+            }
         }
         (None, Some(port)) => {
             let mut scanner = Scanner::new()?;
@@ -222,5 +246,15 @@ mod tests {
         assert_eq!(format_uptime(125), "2m 5s");
         assert_eq!(format_uptime(3665), "1h 1m");
         assert_eq!(format_uptime(90000), "1d 1h");
+    }
+
+    #[test]
+    fn find_free_port_skips_occupied_port() {
+        let listener = TcpListener::bind("0.0.0.0:0").expect("bind ephemeral port");
+        let bound_port = listener.local_addr().unwrap().port();
+        let occupied = HashSet::new();
+        let found = find_free_port(bound_port, &occupied).expect("find a free port");
+        assert_ne!(found, bound_port);
+        assert!(found > bound_port);
     }
 }
