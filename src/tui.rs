@@ -306,7 +306,8 @@ pub fn run(scanner: Scanner) -> Result<()> {
                         KeyCode::Up | KeyCode::Char('k') => app.move_up(),
                         KeyCode::Char('r') => app.refresh()?,
                         KeyCode::Char('/') => app.filtering = true,
-                        KeyCode::Char('x') => {
+                        KeyCode::Char('x') | KeyCode::Char('X') => {
+                            let force = key.code == KeyCode::Char('X');
                             if let Some(e) = app
                                 .state
                                 .selected()
@@ -316,7 +317,7 @@ pub fn run(scanner: Scanner) -> Result<()> {
                                     pid: e.pid,
                                     name: e.name.clone(),
                                     port: e.port,
-                                    force: false,
+                                    force,
                                 });
                             }
                         }
