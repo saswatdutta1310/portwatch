@@ -79,9 +79,18 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Min(20),
     ];
 
+    let total = app.entries.len();
+    let exposed = app
+        .entries
+        .iter()
+        .filter(|e| e.scope == Scope::Exposed)
+        .count();
+    let orphaned = app.entries.iter().filter(|e| e.orphan).count();
+    let title = format!(" {total} listening · {exposed} exposed · {orphaned} orphaned ");
+
     let table = Table::new(rows, widths)
         .header(header)
-        .block(Block::default().borders(Borders::ALL).title("portwatch"));
+        .block(Block::default().borders(Borders::ALL).title(title));
 
     frame.render_widget(table, frame.area());
 }
