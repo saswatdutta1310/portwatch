@@ -1,7 +1,9 @@
 mod ports;
+mod process;
 
 fn main() -> anyhow::Result<()> {
-    for entry in ports::scan()? {
+    let mut scanner = process::Scanner::new()?;
+    for entry in scanner.scan()? {
         println!("{entry:?}");
     }
     Ok(())

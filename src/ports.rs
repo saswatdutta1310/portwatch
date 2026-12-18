@@ -26,6 +26,14 @@ pub struct Entry {
     pub scope: Scope,
     pub pid: u32,
     pub name: String,
+    pub mem_bytes: u64,
+    pub cmd: String,
+    pub cwd: Option<String>,
+    pub ppid: Option<u32>,
+    pub uptime_secs: u64,
+    pub cpu: f32,
+    pub kind: Option<&'static str>,
+    pub orphan: bool,
 }
 
 pub fn scope_of(ip: IpAddr) -> Scope {
@@ -80,6 +88,14 @@ pub fn scan() -> Result<Vec<Entry>> {
             scope: scope_of(l.socket.ip()),
             pid: l.process.pid,
             name: l.process.name,
+            mem_bytes: 0,
+            cmd: String::new(),
+            cwd: None,
+            ppid: None,
+            uptime_secs: 0,
+            cpu: 0.0,
+            kind: None,
+            orphan: false,
         })
         .collect();
     let mut merged = merge_duplicates(entries);
@@ -104,6 +120,14 @@ mod tests {
             scope,
             pid,
             name: "test".to_string(),
+            mem_bytes: 0,
+            cmd: String::new(),
+            cwd: None,
+            ppid: None,
+            uptime_secs: 0,
+            cpu: 0.0,
+            kind: None,
+            orphan: false,
         }
     }
 
