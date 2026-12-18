@@ -69,8 +69,8 @@ pub fn truncate_cmd(cmd: &str, max_chars: usize) -> String {
 fn print_table(entries: &[Entry]) {
     let color = std::io::stdout().is_terminal();
     println!(
-        "{:<6} {:<5} {:<7} {:<16} {:>7} {:>6} {:<8} {:<18} {}",
-        "PORT", "PROTO", "PID", "NAME", "MEM", "CPU", "SCOPE", "KIND", "CMD"
+        "{:<6} {:<5} {:<7} {:<16} {:>7} {:>6} {:<8} {:<18} CMD",
+        "PORT", "PROTO", "PID", "NAME", "MEM", "CPU", "SCOPE", "KIND"
     );
 
     for e in entries {
@@ -168,9 +168,8 @@ fn print_details(entries: &[Entry]) {
 }
 
 pub fn find_free_port(start: u16, occupied: &HashSet<u16>) -> Option<u16> {
-    (start..=u16::MAX).find(|&port| {
-        !occupied.contains(&port) && TcpListener::bind(("0.0.0.0", port)).is_ok()
-    })
+    (start..=u16::MAX)
+        .find(|&port| !occupied.contains(&port) && TcpListener::bind(("0.0.0.0", port)).is_ok())
 }
 
 pub fn run() -> Result<ExitCode> {

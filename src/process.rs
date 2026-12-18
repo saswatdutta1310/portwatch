@@ -149,10 +149,7 @@ mod tests {
             kind_of("python3", "python3 -m http.server 8080"),
             Some(("Python http", true))
         );
-        assert_eq!(
-            kind_of("node", "node server.js"),
-            Some(("Node.js", true))
-        );
+        assert_eq!(kind_of("node", "node server.js"), Some(("Node.js", true)));
     }
 
     #[test]
@@ -163,11 +160,26 @@ mod tests {
 
     #[test]
     fn kind_of_databases_and_docker_are_not_dev() {
-        assert_eq!(kind_of("postgres", "postgres -D /var/lib/pg"), Some(("Postgres", false)));
-        assert_eq!(kind_of("mysqld", "/usr/sbin/mysqld"), Some(("MySQL", false)));
-        assert_eq!(kind_of("mongod", "mongod --config /etc/mongod.conf"), Some(("MongoDB", false)));
-        assert_eq!(kind_of("redis-server", "redis-server 127.0.0.1:6379"), Some(("Redis", false)));
-        assert_eq!(kind_of("docker-proxy", "docker-proxy -proto tcp"), Some(("Docker", false)));
+        assert_eq!(
+            kind_of("postgres", "postgres -D /var/lib/pg"),
+            Some(("Postgres", false))
+        );
+        assert_eq!(
+            kind_of("mysqld", "/usr/sbin/mysqld"),
+            Some(("MySQL", false))
+        );
+        assert_eq!(
+            kind_of("mongod", "mongod --config /etc/mongod.conf"),
+            Some(("MongoDB", false))
+        );
+        assert_eq!(
+            kind_of("redis-server", "redis-server 127.0.0.1:6379"),
+            Some(("Redis", false))
+        );
+        assert_eq!(
+            kind_of("docker-proxy", "docker-proxy -proto tcp"),
+            Some(("Docker", false))
+        );
     }
 
     #[test]
