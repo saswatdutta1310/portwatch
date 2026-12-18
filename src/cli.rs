@@ -10,6 +10,9 @@ use crate::process::Scanner;
 #[derive(Parser)]
 #[command(version, about, args_conflicts_with_subcommands = true)]
 pub struct Cli {
+    /// Port number to inspect
+    pub port: Option<u16>,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -100,10 +103,66 @@ fn print_table(entries: &[Entry]) {
     }
 }
 
+pub fn format_uptime(secs: u64) -> String {
+    let days = secs / 86_400;
+    let hours = (secs % 86_400) / 3_600;
+    let mins = (secs % 3_600) / 60;
+    let rem_secs = secs % 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {mins}m")
+    } else if mins > 0 {
+        format!("{mins}m {rem_secs}s")
+    } else {
+        format!("{rem_secs}s")
+    }
+}
+
+fn print_details(entries: &[Entry]) {
+    for (i, e) in entries.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+        let proto = match e.proto {
+            Proto::Tcp => "tcp",
+            Proto::Udp => "udp",
+        };
+        let scope = match e.scope {
+            Scope::Local => "local",
+            Scope::Exposed => "exposed",
+        };
+        let kind_base = e.kind.unwrap_or("-");
+        let kind = if e.orphan {
+            format!("{kind_base} (orphan)")
+        } else {
+            kind_base.to_string()
+        };
+        let ppid = e
+            .ppid
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| "-".to_string());
+        let cwd = e.cwd.as_deref().unwrap_or("-");
+        let cmd = if e.cmd.is_empty() { "-" } else { &e.cmd };
+
+        println!("Port:    {}/{}", e.port, proto);
+        println!("PID:     {}", e.pid);
+        println!("Name:    {}", e.name);
+        println!("Kind:    {kind}");
+        println!("Scope:   {scope} ({})", e.addr);
+        println!("Memory:  {}", format_size(e.mem_bytes));
+        println!("CPU:     {:.1}%", e.cpu);
+        println!("Uptime:  {}", format_uptime(e.uptime_secs));
+        println!("PPID:    {ppid}");
+        println!("CWD:     {cwd}");
+        println!("Command: {cmd}");
+    }
+}
+
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
-    match cli.command {
-        Some(Command::List { json }) => {
+    match (cli.command, cli.port) {
+        (Some(Command::List { json }), _) => {
             let mut scanner = Scanner::new()?;
             let entries = scanner.scan_once()?;
             if json {
@@ -113,7 +172,22 @@ pub fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        None => {
+        (None, Some(port)) => {
+            let mut scanner = Scanner::new()?;
+            let entries: Vec<Entry> = scanner
+                .scan_once()?
+                .into_iter()
+                .filter(|e| e.port == port)
+                .collect();
+            if entries.is_empty() {
+                eprintln!("port {port} is free");
+                Ok(ExitCode::from(1))
+            } else {
+                print_details(&entries);
+                Ok(ExitCode::SUCCESS)
+            }
+        }
+        (None, None) => {
             eprintln!("interactive mode is not available yet");
             Ok(ExitCode::from(2))
         }
@@ -140,5 +214,13 @@ mod tests {
         let truncated = truncate_cmd(&long, 60);
         assert_eq!(truncated.chars().count(), 60);
         assert!(truncated.ends_with('…'));
+    }
+
+    #[test]
+    fn format_uptime_scales_units() {
+        assert_eq!(format_uptime(45), "45s");
+        assert_eq!(format_uptime(125), "2m 5s");
+        assert_eq!(format_uptime(3665), "1h 1m");
+        assert_eq!(format_uptime(90000), "1d 1h");
     }
 }
