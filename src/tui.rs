@@ -3,13 +3,20 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, TableState, Wrap};
 
 use crate::cli::{format_size, format_uptime};
 use crate::ports::{Entry, Proto, Scope};
 use crate::process::Scanner;
+
+struct ConfirmKill {
+    pid: u32,
+    name: String,
+    port: u16,
+    force: bool,
+}
 
 struct App {
     scanner: Scanner,
@@ -18,6 +25,7 @@ struct App {
     last_refresh: Instant,
     filter: String,
     filtering: bool,
+    confirm: Option<ConfirmKill>,
     should_quit: bool,
 }
 
@@ -35,6 +43,7 @@ impl App {
             last_refresh: Instant::now(),
             filter: String::new(),
             filtering: false,
+            confirm: None,
             should_quit: false,
         })
     }
@@ -228,6 +237,32 @@ fn draw(frame: &mut Frame, app: &mut App) {
     )
     .style(Style::default().fg(Color::DarkGray));
     frame.render_widget(footer, chunks[2]);
+
+    if let Some(c) = &app.confirm {
+        let action = if c.force { "Force kill" } else { "Terminate" };
+        let msg = format!("{action} {} (pid {}) on :{}? y/n", c.name, c.pid, c.port);
+        let area = centered_rect(60, 5, frame.area());
+        frame.render_widget(Clear, area);
+        let popup = Paragraph::new(msg)
+            .wrap(Wrap { trim: false })
+            .block(Block::default().borders(Borders::ALL).title(" Confirm "));
+        frame.render_widget(popup, area);
+    }
+}
+
+fn centered_rect(width_pct: u16, height: u16, area: Rect) -> Rect {
+    let vert = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(height),
+        Constraint::Fill(1),
+    ])
+    .split(area);
+    Layout::horizontal([
+        Constraint::Percentage((100 - width_pct) / 2),
+        Constraint::Percentage(width_pct),
+        Constraint::Percentage((100 - width_pct) / 2),
+    ])
+    .split(vert[1])[1]
 }
 
 pub fn run(scanner: Scanner) -> Result<()> {
@@ -241,7 +276,12 @@ pub fn run(scanner: Scanner) -> Result<()> {
                 && let Event::Key(key) = event::read()?
                 && key.kind == KeyEventKind::Press
             {
-                if app.filtering {
+                if let Some(c) = app.confirm.take() {
+                    if key.code == KeyCode::Char('y') {
+                        let _ = app.scanner.kill_pid(c.pid, c.force);
+                        let _ = app.refresh();
+                    }
+                } else if app.filtering {
                     match key.code {
                         KeyCode::Enter => app.filtering = false,
                         KeyCode::Esc => {
@@ -266,6 +306,20 @@ pub fn run(scanner: Scanner) -> Result<()> {
                         KeyCode::Up | KeyCode::Char('k') => app.move_up(),
                         KeyCode::Char('r') => app.refresh()?,
                         KeyCode::Char('/') => app.filtering = true,
+                        KeyCode::Char('x') => {
+                            if let Some(e) = app
+                                .state
+                                .selected()
+                                .and_then(|i| app.visible_entries().get(i).copied())
+                            {
+                                app.confirm = Some(ConfirmKill {
+                                    pid: e.pid,
+                                    name: e.name.clone(),
+                                    port: e.port,
+                                    force: false,
+                                });
+                            }
+                        }
                         _ => {}
                     }
                 }
