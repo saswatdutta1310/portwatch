@@ -5,7 +5,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::Frame;
 use ratatui::layout::Constraint;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Borders, Cell, Row, Table};
+use ratatui::widgets::{Block, Borders, Cell, Row, Table, TableState};
 
 use crate::cli::format_size;
 use crate::ports::{Entry, Proto, Scope};
@@ -14,17 +14,45 @@ use crate::process::Scanner;
 struct App {
     _scanner: Scanner,
     entries: Vec<Entry>,
+    state: TableState,
     should_quit: bool,
 }
 
 impl App {
     fn new(mut scanner: Scanner) -> Result<Self> {
         let entries = scanner.scan()?;
+        let mut state = TableState::default();
+        if !entries.is_empty() {
+            state.select(Some(0));
+        }
         Ok(Self {
             _scanner: scanner,
             entries,
+            state,
             should_quit: false,
         })
+    }
+
+    fn move_down(&mut self) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let next = match self.state.selected() {
+            Some(i) => (i + 1).min(self.entries.len() - 1),
+            None => 0,
+        };
+        self.state.select(Some(next));
+    }
+
+    fn move_up(&mut self) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let prev = match self.state.selected() {
+            Some(i) => i.saturating_sub(1),
+            None => 0,
+        };
+        self.state.select(Some(prev));
     }
 }
 
@@ -90,9 +118,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
 
     let table = Table::new(rows, widths)
         .header(header)
+        .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
         .block(Block::default().borders(Borders::ALL).title(title));
 
-    frame.render_widget(table, frame.area());
+    frame.render_stateful_widget(table, frame.area(), &mut app.state);
 }
 
 pub fn run(scanner: Scanner) -> Result<()> {
@@ -104,9 +133,13 @@ pub fn run(scanner: Scanner) -> Result<()> {
             if event::poll(Duration::from_secs(1))?
                 && let Event::Key(key) = event::read()?
                 && key.kind == KeyEventKind::Press
-                && key.code == KeyCode::Char('q')
             {
-                app.should_quit = true;
+                match key.code {
+                    KeyCode::Char('q') => app.should_quit = true,
+                    KeyCode::Down | KeyCode::Char('j') => app.move_down(),
+                    KeyCode::Up | KeyCode::Char('k') => app.move_up(),
+                    _ => {}
+                }
             }
         }
         Ok(())
