@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -12,9 +12,10 @@ use crate::ports::{Entry, Proto, Scope};
 use crate::process::Scanner;
 
 struct App {
-    _scanner: Scanner,
+    scanner: Scanner,
     entries: Vec<Entry>,
     state: TableState,
+    last_refresh: Instant,
     should_quit: bool,
 }
 
@@ -26,11 +27,25 @@ impl App {
             state.select(Some(0));
         }
         Ok(Self {
-            _scanner: scanner,
+            scanner,
             entries,
             state,
+            last_refresh: Instant::now(),
             should_quit: false,
         })
+    }
+
+    fn refresh(&mut self) -> Result<()> {
+        self.entries = self.scanner.scan()?;
+        self.last_refresh = Instant::now();
+        if self.entries.is_empty() {
+            self.state.select(None);
+        } else if let Some(i) = self.state.selected() {
+            self.state.select(Some(i.min(self.entries.len() - 1)));
+        } else {
+            self.state.select(Some(0));
+        }
+        Ok(())
     }
 
     fn move_down(&mut self) {
@@ -130,7 +145,8 @@ pub fn run(scanner: Scanner) -> Result<()> {
     let res = (|| -> Result<()> {
         while !app.should_quit {
             terminal.draw(|f| draw(f, &mut app))?;
-            if event::poll(Duration::from_secs(1))?
+            let timeout = Duration::from_secs(1).saturating_sub(app.last_refresh.elapsed());
+            if event::poll(timeout)?
                 && let Event::Key(key) = event::read()?
                 && key.kind == KeyEventKind::Press
             {
@@ -138,8 +154,12 @@ pub fn run(scanner: Scanner) -> Result<()> {
                     KeyCode::Char('q') => app.should_quit = true,
                     KeyCode::Down | KeyCode::Char('j') => app.move_down(),
                     KeyCode::Up | KeyCode::Char('k') => app.move_up(),
+                    KeyCode::Char('r') => app.refresh()?,
                     _ => {}
                 }
+            }
+            if app.last_refresh.elapsed() >= Duration::from_secs(1) {
+                app.refresh()?;
             }
         }
         Ok(())
