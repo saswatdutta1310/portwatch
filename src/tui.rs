@@ -4,7 +4,7 @@ use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::Frame;
 use ratatui::layout::Constraint;
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 
 use crate::cli::format_size;
@@ -31,7 +31,8 @@ impl App {
 fn draw(frame: &mut Frame, app: &mut App) {
     let header = Row::new([
         "Port", "Proto", "PID", "Name", "RAM", "CPU", "Scope", "Kind", "Command",
-    ]);
+    ])
+    .style(Style::default().add_modifier(Modifier::BOLD));
     let rows = app.entries.iter().map(|e| {
         let proto = match e.proto {
             Proto::Tcp => "tcp",
@@ -41,9 +42,14 @@ fn draw(frame: &mut Frame, app: &mut App) {
             Scope::Local => Cell::from("local"),
             Scope::Exposed => Cell::from("exposed").style(Style::default().fg(Color::Yellow)),
         };
-        let kind = e.kind.unwrap_or("-");
+        let kind_base = e.kind.unwrap_or("-");
+        let kind = if e.orphan {
+            format!("{kind_base} (orphan)")
+        } else {
+            kind_base.to_string()
+        };
         let cmd = if e.cmd.is_empty() { "-" } else { &e.cmd };
-        Row::new([
+        let row = Row::new([
             Cell::from(e.port.to_string()),
             Cell::from(proto),
             Cell::from(e.pid.to_string()),
@@ -53,7 +59,12 @@ fn draw(frame: &mut Frame, app: &mut App) {
             scope_cell,
             Cell::from(kind),
             Cell::from(cmd.to_string()),
-        ])
+        ]);
+        if e.orphan {
+            row.style(Style::default().fg(Color::Red))
+        } else {
+            row
+        }
     });
 
     let widths = [
