@@ -1,5 +1,7 @@
-use anyhow::{Result, anyhow};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, anyhow, bail};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
 
 use crate::ports::{self, Entry};
 
@@ -46,6 +48,18 @@ pub fn kind_of(name: &str, cmd: &str) -> Option<(&'static str, bool)> {
 
 pub fn is_orphan(is_dev: bool, ppid: Option<u32>, parent_alive: bool) -> bool {
     is_dev && (ppid == Some(1) || !parent_alive)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KillOutcome {
+    Terminated,
+    ForceKilled,
+    FallbackForceKilled,
+    StillRunning,
+}
+
+pub fn is_protected(pid: u32, own_pid: u32) -> bool {
+    pid == 0 || pid == 1 || pid == own_pid || (cfg!(windows) && pid == 4)
 }
 
 pub struct Scanner {
@@ -125,6 +139,61 @@ impl Scanner {
         std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
         self.scan()
     }
+
+    pub fn kill_pid(&mut self, pid: u32, force: bool) -> Result<KillOutcome> {
+        let own_pid = std::process::id();
+        if is_protected(pid, own_pid) {
+            bail!("refusing to kill protected pid {pid}");
+        }
+
+        let sys_pid = Pid::from_u32(pid);
+        self.sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[sys_pid]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let proc = self
+            .sys
+            .process(sys_pid)
+            .ok_or_else(|| anyhow!("process {pid} is no longer running"))?;
+
+        if force {
+            if proc.kill() {
+                return Ok(KillOutcome::ForceKilled);
+            }
+            bail!("could not signal pid {pid}; it may belong to another user or be protected");
+        }
+
+        match proc.kill_with(Signal::Term) {
+            Some(true) => {
+                let deadline = Instant::now() + Duration::from_millis(1500);
+                while Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(100));
+                    self.sys.refresh_processes_specifics(
+                        ProcessesToUpdate::Some(&[sys_pid]),
+                        true,
+                        ProcessRefreshKind::nothing(),
+                    );
+                    if self.sys.process(sys_pid).is_none() {
+                        return Ok(KillOutcome::Terminated);
+                    }
+                }
+                Ok(KillOutcome::StillRunning)
+            }
+            Some(false) => {
+                bail!("could not signal pid {pid}; it may belong to another user or be protected");
+            }
+            None => {
+                if proc.kill() {
+                    Ok(KillOutcome::FallbackForceKilled)
+                } else {
+                    bail!(
+                        "could not signal pid {pid}; it may belong to another user or be protected"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -190,5 +259,14 @@ mod tests {
         assert!(!is_orphan(true, Some(1234), true));
         assert!(!is_orphan(false, Some(1), true));
         assert!(!is_orphan(false, Some(1234), false));
+    }
+
+    #[test]
+    fn is_protected_blocks_system_and_own_pids() {
+        assert!(is_protected(0, 4242));
+        assert!(is_protected(1, 4242));
+        assert!(is_protected(4242, 4242));
+        assert_eq!(is_protected(4, 4242), cfg!(windows));
+        assert!(!is_protected(1234, 4242));
     }
 }

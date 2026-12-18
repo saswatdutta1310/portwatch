@@ -7,7 +7,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use crate::ports::{self, Entry, Proto, Scope};
-use crate::process::Scanner;
+use crate::process::{KillOutcome, Scanner};
 
 #[derive(Parser)]
 #[command(version, about, args_conflicts_with_subcommands = true)]
@@ -32,6 +32,14 @@ pub enum Command {
         /// Starting port number
         #[arg(default_value_t = 3000)]
         start: u16,
+    },
+    /// Stop the process(es) listening on a port
+    Kill {
+        /// Port number to kill
+        port: u16,
+        /// Force kill immediately instead of graceful terminate
+        #[arg(short, long)]
+        force: bool,
     },
 }
 
@@ -193,6 +201,54 @@ pub fn run() -> Result<ExitCode> {
                     Ok(ExitCode::SUCCESS)
                 }
                 None => Ok(ExitCode::from(1)),
+            }
+        }
+        (Some(Command::Kill { port, force }), _) => {
+            let mut scanner = Scanner::new()?;
+            let entries: Vec<Entry> = scanner
+                .scan()?
+                .into_iter()
+                .filter(|e| e.port == port)
+                .collect();
+            if entries.is_empty() {
+                eprintln!("port {port} is free");
+                return Ok(ExitCode::from(1));
+            }
+
+            let mut seen = HashSet::new();
+            let mut had_error = false;
+            for entry in entries {
+                if !seen.insert(entry.pid) {
+                    continue;
+                }
+                match scanner.kill_pid(entry.pid, force) {
+                    Ok(KillOutcome::Terminated | KillOutcome::ForceKilled) => {
+                        println!("killed {} (pid {}) on port {port}", entry.name, entry.pid);
+                    }
+                    Ok(KillOutcome::FallbackForceKilled) => {
+                        println!(
+                            "graceful terminate is not supported here; force-killed {} (pid {}) on port {port}",
+                            entry.name, entry.pid
+                        );
+                    }
+                    Ok(KillOutcome::StillRunning) => {
+                        eprintln!(
+                            "{} (pid {}) on port {port} is still running after 1.5s; retry with --force",
+                            entry.name, entry.pid
+                        );
+                        had_error = true;
+                    }
+                    Err(err) => {
+                        eprintln!("portwatch: {err:#}");
+                        had_error = true;
+                    }
+                }
+            }
+
+            if had_error {
+                Ok(ExitCode::from(2))
+            } else {
+                Ok(ExitCode::SUCCESS)
             }
         }
         (None, Some(port)) => {
