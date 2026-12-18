@@ -6,6 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::Constraint;
 use ratatui::widgets::{Block, Borders, Row, Table};
 
+use crate::cli::format_size;
 use crate::ports::{Entry, Proto};
 use crate::process::Scanner;
 
@@ -27,7 +28,7 @@ impl App {
 }
 
 fn draw(frame: &mut Frame, app: &mut App) {
-    let header = Row::new(["Port", "Proto", "PID", "Name", "Command"]);
+    let header = Row::new(["Port", "Proto", "PID", "Name", "RAM", "CPU", "Command"]);
     let rows = app.entries.iter().map(|e| {
         let proto = match e.proto {
             Proto::Tcp => "tcp",
@@ -39,6 +40,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
             proto.to_string(),
             e.pid.to_string(),
             e.name.clone(),
+            format_size(e.mem_bytes),
+            format!("{:.1}%", e.cpu),
             cmd.to_string(),
         ])
     });
@@ -48,6 +51,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(6),
         Constraint::Length(8),
         Constraint::Length(18),
+        Constraint::Length(8),
+        Constraint::Length(7),
         Constraint::Min(20),
     ];
 
