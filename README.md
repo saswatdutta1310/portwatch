@@ -44,3 +44,10 @@ cargo install --path .
 | `1` | Port is free (on lookup/kill) or no free port found |
 | `2` | Error or kill failed |
 
+## Limits
+
+- **Windows terminate**: Graceful `SIGTERM` is not supported on Windows; `portwatch` falls back to a force kill.
+- **Orphan detection**: Best-effort heuristic based on `ppid == 1` or a missing parent process for detected dev runtimes/frameworks.
+- **Permissions**: Command line and working directory may be hidden for other users' processes without elevated rights (`sudo` / Administrator).
+
+
