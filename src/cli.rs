@@ -267,8 +267,8 @@ pub fn run() -> Result<ExitCode> {
             }
         }
         (None, None) => {
-            eprintln!("interactive mode is not available yet");
-            Ok(ExitCode::from(2))
+            crate::tui::run(Scanner::new()?)?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }

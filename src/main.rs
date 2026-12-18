@@ -1,6 +1,7 @@
 mod cli;
 mod ports;
 mod process;
+mod tui;
 
 use std::process::ExitCode;
 
