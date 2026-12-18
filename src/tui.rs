@@ -39,25 +39,49 @@ impl App {
         })
     }
 
+    fn visible_entries(&self) -> Vec<&Entry> {
+        if self.filter.is_empty() {
+            return self.entries.iter().collect();
+        }
+        let needle = self.filter.to_lowercase();
+        self.entries
+            .iter()
+            .filter(|e| {
+                e.port.to_string().contains(&needle)
+                    || e.name.to_lowercase().contains(&needle)
+                    || e.cmd.to_lowercase().contains(&needle)
+            })
+            .collect()
+    }
+
+    fn clamp_selection(&mut self) {
+        let len = self.visible_entries().len();
+        if len == 0 {
+            self.state.select(None);
+        } else if let Some(i) = self.state.selected() {
+            self.state.select(Some(i.min(len - 1)));
+        } else {
+            self.state.select(Some(0));
+        }
+    }
+
     fn refresh(&mut self) -> Result<()> {
         let prev_idx = self.state.selected();
         let prev_key = prev_idx
-            .and_then(|i| self.entries.get(i))
+            .and_then(|i| self.visible_entries().get(i).copied())
             .map(|e| (e.pid, e.port, e.proto));
 
         self.entries = self.scanner.scan()?;
         self.last_refresh = Instant::now();
-        if self.entries.is_empty() {
+        let visible = self.visible_entries();
+        if visible.is_empty() {
             self.state.select(None);
         } else if let Some(key) = prev_key
-            && let Some(pos) = self
-                .entries
-                .iter()
-                .position(|e| (e.pid, e.port, e.proto) == key)
+            && let Some(pos) = visible.iter().position(|e| (e.pid, e.port, e.proto) == key)
         {
             self.state.select(Some(pos));
         } else if let Some(i) = prev_idx {
-            self.state.select(Some(i.min(self.entries.len() - 1)));
+            self.state.select(Some(i.min(visible.len() - 1)));
         } else {
             self.state.select(Some(0));
         }
@@ -65,18 +89,20 @@ impl App {
     }
 
     fn move_down(&mut self) {
-        if self.entries.is_empty() {
+        let len = self.visible_entries().len();
+        if len == 0 {
             return;
         }
         let next = match self.state.selected() {
-            Some(i) => (i + 1).min(self.entries.len() - 1),
+            Some(i) => (i + 1).min(len - 1),
             None => 0,
         };
         self.state.select(Some(next));
     }
 
     fn move_up(&mut self) {
-        if self.entries.is_empty() {
+        let len = self.visible_entries().len();
+        if len == 0 {
             return;
         }
         let prev = match self.state.selected() {
@@ -92,7 +118,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
         "Port", "Proto", "PID", "Name", "RAM", "CPU", "Scope", "Kind", "Command",
     ])
     .style(Style::default().add_modifier(Modifier::BOLD));
-    let rows = app.entries.iter().map(|e| {
+    let visible = app.visible_entries();
+    let rows = visible.iter().map(|e| {
         let proto = match e.proto {
             Proto::Tcp => "tcp",
             Proto::Udp => "udp",
@@ -179,11 +206,16 @@ pub fn run(scanner: Scanner) -> Result<()> {
                         KeyCode::Esc => {
                             app.filter.clear();
                             app.filtering = false;
+                            app.clamp_selection();
                         }
                         KeyCode::Backspace => {
                             app.filter.pop();
+                            app.clamp_selection();
                         }
-                        KeyCode::Char(c) => app.filter.push(c),
+                        KeyCode::Char(c) => {
+                            app.filter.push(c);
+                            app.clamp_selection();
+                        }
                         _ => {}
                     }
                 } else {
