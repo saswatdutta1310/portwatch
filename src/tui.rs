@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Table
 
 use crate::cli::{format_size, format_uptime};
 use crate::ports::{Entry, Proto, Scope};
-use crate::process::Scanner;
+use crate::process::{KillOutcome, Scanner};
 
 struct ConfirmKill {
     pid: u32,
@@ -26,6 +26,7 @@ struct App {
     filter: String,
     filtering: bool,
     confirm: Option<ConfirmKill>,
+    status: Option<(String, bool, Instant)>,
     should_quit: bool,
 }
 
@@ -44,6 +45,7 @@ impl App {
             filter: String::new(),
             filtering: false,
             confirm: None,
+            status: None,
             should_quit: false,
         })
     }
@@ -232,10 +234,21 @@ fn draw(frame: &mut Frame, app: &mut App) {
         .block(Block::default().borders(Borders::ALL).title(" Details "));
     frame.render_widget(details, chunks[1]);
 
-    let footer = Paragraph::new(
-        " j/k/↑/↓: select  /: filter  r: refresh  x: terminate  X: force kill  q: quit",
-    )
-    .style(Style::default().fg(Color::DarkGray));
+    let footer = if let Some((msg, is_err, at)) = &app.status
+        && at.elapsed() < Duration::from_secs(3)
+    {
+        let style = if *is_err {
+            Style::default().fg(Color::Red)
+        } else {
+            Style::default().fg(Color::Green)
+        };
+        Paragraph::new(format!(" {msg}")).style(style)
+    } else {
+        Paragraph::new(
+            " j/k/↑/↓: select  /: filter  r: refresh  x: terminate  X: force kill  q: quit",
+        )
+        .style(Style::default().fg(Color::DarkGray))
+    };
     frame.render_widget(footer, chunks[2]);
 
     if let Some(c) = &app.confirm {
@@ -278,7 +291,28 @@ pub fn run(scanner: Scanner) -> Result<()> {
             {
                 if let Some(c) = app.confirm.take() {
                     if key.code == KeyCode::Char('y') {
-                        let _ = app.scanner.kill_pid(c.pid, c.force);
+                        let status = match app.scanner.kill_pid(c.pid, c.force) {
+                            Ok(KillOutcome::Terminated | KillOutcome::ForceKilled) => (
+                                format!("killed {} (pid {}) on :{}", c.name, c.pid, c.port),
+                                false,
+                            ),
+                            Ok(KillOutcome::FallbackForceKilled) => (
+                                format!(
+                                    "graceful terminate unsupported; force-killed {} (pid {}) on :{}",
+                                    c.name, c.pid, c.port
+                                ),
+                                false,
+                            ),
+                            Ok(KillOutcome::StillRunning) => (
+                                format!(
+                                    "{} (pid {}) still running after 1.5s; retry with X",
+                                    c.name, c.pid
+                                ),
+                                true,
+                            ),
+                            Err(err) => (format!("{err:#}"), true),
+                        };
+                        app.status = Some((status.0, status.1, Instant::now()));
                         let _ = app.refresh();
                     }
                 } else if app.filtering {
