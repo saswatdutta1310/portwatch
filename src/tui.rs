@@ -4,10 +4,11 @@ use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::Frame;
 use ratatui::layout::Constraint;
-use ratatui::widgets::{Block, Borders, Row, Table};
+use ratatui::style::{Color, Style};
+use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 
 use crate::cli::format_size;
-use crate::ports::{Entry, Proto};
+use crate::ports::{Entry, Proto, Scope};
 use crate::process::Scanner;
 
 struct App {
@@ -28,21 +29,30 @@ impl App {
 }
 
 fn draw(frame: &mut Frame, app: &mut App) {
-    let header = Row::new(["Port", "Proto", "PID", "Name", "RAM", "CPU", "Command"]);
+    let header = Row::new([
+        "Port", "Proto", "PID", "Name", "RAM", "CPU", "Scope", "Kind", "Command",
+    ]);
     let rows = app.entries.iter().map(|e| {
         let proto = match e.proto {
             Proto::Tcp => "tcp",
             Proto::Udp => "udp",
         };
+        let scope_cell = match e.scope {
+            Scope::Local => Cell::from("local"),
+            Scope::Exposed => Cell::from("exposed").style(Style::default().fg(Color::Yellow)),
+        };
+        let kind = e.kind.unwrap_or("-");
         let cmd = if e.cmd.is_empty() { "-" } else { &e.cmd };
         Row::new([
-            e.port.to_string(),
-            proto.to_string(),
-            e.pid.to_string(),
-            e.name.clone(),
-            format_size(e.mem_bytes),
-            format!("{:.1}%", e.cpu),
-            cmd.to_string(),
+            Cell::from(e.port.to_string()),
+            Cell::from(proto),
+            Cell::from(e.pid.to_string()),
+            Cell::from(e.name.clone()),
+            Cell::from(format_size(e.mem_bytes)),
+            Cell::from(format!("{:.1}%", e.cpu)),
+            scope_cell,
+            Cell::from(kind),
+            Cell::from(cmd.to_string()),
         ])
     });
 
@@ -53,6 +63,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(18),
         Constraint::Length(8),
         Constraint::Length(7),
+        Constraint::Length(8),
+        Constraint::Length(18),
         Constraint::Min(20),
     ];
 
