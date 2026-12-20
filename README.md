@@ -2,7 +2,7 @@
 
 Localhost port and process radar with a TUI.
 
-![portwatch demo](demo.gif) <!-- recorded with vhs -->
+<!-- Demo: record with vhs and commit demo.gif -->
 
 ## Install
 
