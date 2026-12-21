@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::net::TcpListener;
 use std::process::ExitCode;
 
@@ -38,6 +38,15 @@ pub enum Command {
         /// Port number to kill
         port: u16,
         /// Force kill immediately instead of graceful terminate
+        #[arg(short, long)]
+        force: bool,
+    },
+    /// List orphaned dev processes (zombie servers) and optionally kill them
+    Clean {
+        /// Terminate the orphaned processes after listing them
+        #[arg(long)]
+        apply: bool,
+        /// Force kill instead of graceful terminate when applying
         #[arg(short, long)]
         force: bool,
     },
@@ -180,6 +189,46 @@ pub fn find_free_port(start: u16, occupied: &HashSet<u16>) -> Option<u16> {
         .find(|&port| !occupied.contains(&port) && TcpListener::bind(("0.0.0.0", port)).is_ok())
 }
 
+pub fn confirm_answer(input: &str) -> bool {
+    matches!(input.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+fn terminate_entries(scanner: &mut Scanner, entries: &[Entry], force: bool) -> bool {
+    let mut seen = HashSet::new();
+    let mut had_error = false;
+    for entry in entries {
+        if !seen.insert(entry.pid) {
+            continue;
+        }
+        match scanner.kill_pid(entry.pid, force) {
+            Ok(KillOutcome::Terminated | KillOutcome::ForceKilled) => {
+                println!(
+                    "killed {} (pid {}) on port {}",
+                    entry.name, entry.pid, entry.port
+                );
+            }
+            Ok(KillOutcome::FallbackForceKilled) => {
+                println!(
+                    "graceful terminate is not supported here; force-killed {} (pid {}) on port {}",
+                    entry.name, entry.pid, entry.port
+                );
+            }
+            Ok(KillOutcome::StillRunning) => {
+                eprintln!(
+                    "{} (pid {}) on port {} is still running after 1.5s; retry with --force",
+                    entry.name, entry.pid, entry.port
+                );
+                had_error = true;
+            }
+            Err(err) => {
+                eprintln!("portwatch: {err:#}");
+                had_error = true;
+            }
+        }
+    }
+    had_error
+}
+
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match (cli.command, cli.port) {
@@ -215,39 +264,47 @@ pub fn run() -> Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
 
-            let mut seen = HashSet::new();
-            let mut had_error = false;
-            for entry in entries {
-                if !seen.insert(entry.pid) {
-                    continue;
-                }
-                match scanner.kill_pid(entry.pid, force) {
-                    Ok(KillOutcome::Terminated | KillOutcome::ForceKilled) => {
-                        println!("killed {} (pid {}) on port {port}", entry.name, entry.pid);
-                    }
-                    Ok(KillOutcome::FallbackForceKilled) => {
-                        println!(
-                            "graceful terminate is not supported here; force-killed {} (pid {}) on port {port}",
-                            entry.name, entry.pid
-                        );
-                    }
-                    Ok(KillOutcome::StillRunning) => {
-                        eprintln!(
-                            "{} (pid {}) on port {port} is still running after 1.5s; retry with --force",
-                            entry.name, entry.pid
-                        );
-                        had_error = true;
-                    }
-                    Err(err) => {
-                        eprintln!("portwatch: {err:#}");
-                        had_error = true;
-                    }
-                }
-            }
-
-            if had_error {
+            if terminate_entries(&mut scanner, &entries, force) {
                 Ok(ExitCode::from(2))
             } else {
+                Ok(ExitCode::SUCCESS)
+            }
+        }
+        (Some(Command::Clean { apply, force }), _) => {
+            let mut scanner = Scanner::new()?;
+            let orphans: Vec<Entry> = scanner
+                .scan_once()?
+                .into_iter()
+                .filter(|e| e.orphan)
+                .collect();
+            if orphans.is_empty() {
+                println!("no orphaned dev processes found — all clean");
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            print_table(&orphans);
+            if !apply {
+                println!();
+                println!(
+                    "{} orphaned process(es) found. Re-run with --apply to terminate them.",
+                    orphans.len()
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            let targets: usize = orphans.iter().map(|e| e.pid).collect::<HashSet<_>>().len();
+            println!();
+            print!("Terminate {targets} orphaned process(es)? [y/N] ");
+            std::io::stdout().flush().ok();
+            let mut answer = String::new();
+            if std::io::stdin().read_line(&mut answer).is_ok() && confirm_answer(&answer) {
+                if terminate_entries(&mut scanner, &orphans, force) {
+                    Ok(ExitCode::from(2))
+                } else {
+                    Ok(ExitCode::SUCCESS)
+                }
+            } else {
+                println!("aborted — nothing was killed");
                 Ok(ExitCode::SUCCESS)
             }
         }
@@ -311,5 +368,15 @@ mod tests {
         let found = find_free_port(bound_port, &occupied).expect("find a free port");
         assert_ne!(found, bound_port);
         assert!(found > bound_port);
+    }
+
+    #[test]
+    fn confirm_answer_accepts_only_yes_variants() {
+        assert!(confirm_answer("y"));
+        assert!(confirm_answer("Y"));
+        assert!(confirm_answer(" yes \n"));
+        assert!(!confirm_answer("n"));
+        assert!(!confirm_answer(""));
+        assert!(!confirm_answer("no"));
     }
 }
