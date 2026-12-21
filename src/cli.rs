@@ -26,6 +26,9 @@ pub enum Command {
         /// Output as JSON
         #[arg(long)]
         json: bool,
+        /// Only show ports reachable from other machines (bound on non-loopback addresses)
+        #[arg(long)]
+        exposed: bool,
     },
     /// Find the next open TCP port starting from a given port
     Free {
@@ -232,9 +235,12 @@ fn terminate_entries(scanner: &mut Scanner, entries: &[Entry], force: bool) -> b
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match (cli.command, cli.port) {
-        (Some(Command::List { json }), _) => {
+        (Some(Command::List { json, exposed }), _) => {
             let mut scanner = Scanner::new()?;
-            let entries = scanner.scan_once()?;
+            let mut entries = scanner.scan_once()?;
+            if exposed {
+                entries.retain(|e| e.scope == Scope::Exposed);
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&entries)?);
             } else {
