@@ -1,10 +1,10 @@
 [package]
 name = "portwatch"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Localhost port and process radar with a TUI"
+description = "Find and kill zombie dev servers hogging your ports - localhost port radar with a TUI"
 license = "MIT"
-keywords = ["ports", "networking", "tui", "cli", "process"]
+keywords = ["ports", "networking", "tui", "cli", "process", "devtools", "orphan"]
 categories = ["command-line-utilities", "network-programming"]
 
 [dependencies]
