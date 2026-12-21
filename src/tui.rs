@@ -25,6 +25,8 @@ struct App {
     last_refresh: Instant,
     filter: String,
     filtering: bool,
+    orphan_only: bool,
+    exposed_only: bool,
     confirm: Option<ConfirmKill>,
     status: Option<(String, bool, Instant)>,
     should_quit: bool,
@@ -44,6 +46,8 @@ impl App {
             last_refresh: Instant::now(),
             filter: String::new(),
             filtering: false,
+            orphan_only: false,
+            exposed_only: false,
             confirm: None,
             status: None,
             should_quit: false,
@@ -51,12 +55,17 @@ impl App {
     }
 
     fn visible_entries(&self) -> Vec<&Entry> {
+        let base: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|e| !self.orphan_only || e.orphan)
+            .filter(|e| !self.exposed_only || e.scope == Scope::Exposed)
+            .collect();
         if self.filter.is_empty() {
-            return self.entries.iter().collect();
+            return base;
         }
         let needle = self.filter.to_lowercase();
-        self.entries
-            .iter()
+        base.into_iter()
             .filter(|e| {
                 e.port.to_string().contains(&needle)
                     || e.name.to_lowercase().contains(&needle)
@@ -183,14 +192,17 @@ fn draw(frame: &mut Frame, app: &mut App) {
         .filter(|e| e.scope == Scope::Exposed)
         .count();
     let orphaned = app.entries.iter().filter(|e| e.orphan).count();
-    let title = if app.filtering || !app.filter.is_empty() {
-        format!(
-            " {total} listening · {exposed} exposed · {orphaned} orphaned · filter: {} ",
-            app.filter
-        )
-    } else {
-        format!(" {total} listening · {exposed} exposed · {orphaned} orphaned ")
-    };
+    let mut title = format!(" {total} listening · {exposed} exposed · {orphaned} orphaned");
+    if app.orphan_only {
+        title.push_str(" · orphans only");
+    }
+    if app.exposed_only {
+        title.push_str(" · exposed only");
+    }
+    if app.filtering || !app.filter.is_empty() {
+        title.push_str(&format!(" · filter: {}", app.filter));
+    }
+    title.push(' ');
 
     let chunks = Layout::vertical([
         Constraint::Min(5),
@@ -245,7 +257,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Paragraph::new(format!(" {msg}")).style(style)
     } else {
         Paragraph::new(
-            " j/k/↑/↓: select  /: filter  r: refresh  x: terminate  X: force kill  q: quit",
+            " j/k/↑/↓: select  /: filter  o: orphans  e: exposed  r: refresh  x: terminate  X: force kill  q: quit",
         )
         .style(Style::default().fg(Color::DarkGray))
     };
@@ -340,6 +352,14 @@ pub fn run(scanner: Scanner) -> Result<()> {
                         KeyCode::Up | KeyCode::Char('k') => app.move_up(),
                         KeyCode::Char('r') => app.refresh()?,
                         KeyCode::Char('/') => app.filtering = true,
+                        KeyCode::Char('o') => {
+                            app.orphan_only = !app.orphan_only;
+                            app.clamp_selection();
+                        }
+                        KeyCode::Char('e') => {
+                            app.exposed_only = !app.exposed_only;
+                            app.clamp_selection();
+                        }
                         KeyCode::Char('x') | KeyCode::Char('X') => {
                             let force = key.code == KeyCode::Char('X');
                             if let Some(e) = app
