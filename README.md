@@ -9,7 +9,7 @@ You know the moment: `EADDRINUSE: port 3000 already in use`, and the culprit is 
 or Django server from Tuesday whose terminal you closed. `lsof` can find it, but it
 answers like a syscall report. portwatch shows every listening process in a live table,
 flags the zombies, warns you when a server is reachable from your network, and lets you
-kill any of them with one key. Single static binary, no runtime dependencies.
+kill any of them with one key. Single static binary and no runtime dependencies.
 
 ## What it shows that lsof doesn't
 
